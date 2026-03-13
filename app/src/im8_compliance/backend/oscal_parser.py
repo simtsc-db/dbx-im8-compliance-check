@@ -43,14 +43,14 @@ def _build_resource_lookup(catalog: dict) -> dict[str, dict]:
 
 
 def _resolve_markdown_refs(prose: str, resources: dict[str, dict]) -> str:
-    """Resolve OSCAL markdown references [text](#uuid) to plain text with title."""
+    """Resolve OSCAL markdown [text](#uuid) to [text](actual_url) using back-matter rlinks."""
     def _replacer(match: re.Match) -> str:
         text = match.group(1)
-        uuid = match.group(2)
-        res = resources.get(uuid, {})
-        title = res.get("title", "")
-        if title and title != text:
-            return f"{text} ({title})"
+        ref_uuid = match.group(2)
+        res = resources.get(ref_uuid, {})
+        url = res.get("url", "")
+        if url:
+            return f"[{text}]({url})"
         return text
     return re.sub(r"\[([^\]]+)\]\(#([a-f0-9-]+)\)", _replacer, prose)
 

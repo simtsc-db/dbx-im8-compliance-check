@@ -28,6 +28,47 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 
+/** Render text containing markdown links [text](url) as clickable spans. */
+function RichText({ text }: { text: string }) {
+  if (!text) return null;
+  const parts = text.split(/(\[[^\]]+\]\([^)]+\))/g);
+  return (
+    <>
+      {parts.map((part, i) => {
+        const m = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+        if (m) {
+          return (
+            <a
+              key={i}
+              href={m[2]}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-blue-500 hover:underline"
+            >
+              {m[1]}
+            </a>
+          );
+        }
+        return <span key={i}>{part}</span>;
+      })}
+    </>
+  );
+}
+
+/** Format ISO date to short date string. */
+function fmtDate(iso: string): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleDateString("en-SG", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  } catch {
+    return iso;
+  }
+}
+
 const STATUS_COLORS: Record<string, string> = {
   Compliant: "#2ecc71",
   "Partially Compliant": "#f39c12",
@@ -612,6 +653,8 @@ export function Dashboard({ versionId }: { versionId?: number }) {
                   <TableHead className="w-[140px]">Status</TableHead>
                   <TableHead>Requirement</TableHead>
                   <TableHead>Databricks Capability</TableHead>
+                  <TableHead className="w-[90px]">Published</TableHead>
+                  <TableHead className="w-[90px]">Modified</TableHead>
                   <TableHead className="w-[160px]">Profiles</TableHead>
                   <TableHead className="w-[140px]">Cloud Docs</TableHead>
                 </TableRow>
@@ -639,11 +682,33 @@ export function Dashboard({ versionId }: { versionId?: number }) {
                         {c.compliance_status}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-xs max-w-[300px]">
-                      {c.statement}
+                    <TableCell className="text-xs max-w-[300px] whitespace-pre-line">
+                      <RichText text={c.statement} />
+                      {c.references && (() => {
+                        try {
+                          const refs = JSON.parse(c.references) as { text: string; resource_title: string; resource_url: string }[];
+                          if (refs.length === 0) return null;
+                          return (
+                            <div className="mt-1.5 pt-1.5 border-t border-muted space-y-0.5">
+                              <div className="text-[10px] font-semibold text-muted-foreground">References:</div>
+                              {refs.map((r, i) => (
+                                <div key={i} className="text-[10px] text-muted-foreground">
+                                  {r.resource_url ? (
+                                    <a href={r.resource_url} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
+                                      {r.text}
+                                    </a>
+                                  ) : (
+                                    <span>{r.text}</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        } catch { return null; }
+                      })()}
                     </TableCell>
                     <TableCell className="text-xs max-w-[300px]">
-                      {c.databricks_capability}
+                      <RichText text={c.databricks_capability} />
                       {(c.cloud_note_aws ||
                         c.cloud_note_azure ||
                         c.cloud_note_gcp) && (
@@ -674,6 +739,12 @@ export function Dashboard({ versionId }: { versionId?: number }) {
                           )}
                         </div>
                       )}
+                    </TableCell>
+                    <TableCell className="text-[10px] text-muted-foreground whitespace-nowrap">
+                      {fmtDate(c.published)}
+                    </TableCell>
+                    <TableCell className="text-[10px] text-muted-foreground whitespace-nowrap">
+                      {fmtDate(c.last_modified_date)}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
