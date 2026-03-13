@@ -8,6 +8,7 @@ import json
 import os
 from datetime import datetime, timezone
 
+from fastapi import HTTPException
 from fastapi.responses import Response
 from sqlmodel import select
 
@@ -98,11 +99,17 @@ def _get_current_version(session) -> AssessmentVersion | None:
     ).first()
 
 
-def _ensure_seeded(session) -> AssessmentVersion:
-    version = _get_current_version(session)
-    if version is None:
-        version = _seed_assessment(session)
-    return version
+def _get_version(session, version_id: int | None) -> AssessmentVersion:
+    """Get a specific version by ID, or the current version if None."""
+    if version_id is not None:
+        ver = session.get(AssessmentVersion, version_id)
+        if ver is None:
+            raise HTTPException(status_code=404, detail=f"Version {version_id} not found")
+        return ver
+    ver = _get_current_version(session)
+    if ver is None:
+        ver = _seed_assessment(session)
+    return ver
 
 
 # ---------------------------------------------------------------------------
@@ -119,8 +126,8 @@ async def version():
     response_model=AssessmentSummaryOut,
     operation_id="getAssessmentSummary",
 )
-def get_summary(session: Dependencies.Session):
-    ver = _ensure_seeded(session)
+def get_summary(session: Dependencies.Session, version_id: int | None = None):
+    ver = _get_version(session, version_id)
     controls = session.exec(
         select(AssessmentControl).where(AssessmentControl.version_id == ver.id)
     ).all()
@@ -181,11 +188,12 @@ def get_summary(session: Dependencies.Session):
 )
 def list_controls(
     session: Dependencies.Session,
+    version_id: int | None = None,
     group_id: str | None = None,
     status: str | None = None,
     search: str | None = None,
 ):
-    ver = _ensure_seeded(session)
+    ver = _get_version(session, version_id)
     stmt = select(AssessmentControl).where(AssessmentControl.version_id == ver.id)
     if group_id:
         stmt = stmt.where(AssessmentControl.group_id == group_id)
@@ -212,14 +220,13 @@ def update_control(
     update: ControlUpdateIn,
     session: Dependencies.Session,
 ):
-    ver = _ensure_seeded(session)
+    ver = _get_version(session, None)
     ctrl = session.exec(
         select(AssessmentControl)
         .where(AssessmentControl.version_id == ver.id)
         .where(AssessmentControl.control_id == control_id)
     ).first()
     if ctrl is None:
-        from fastapi import HTTPException
         raise HTTPException(status_code=404, detail=f"Control {control_id} not found")
     if update.compliance_status is not None:
         ctrl.compliance_status = update.compliance_status
@@ -245,9 +252,32 @@ def update_control(
     operation_id="listVersions",
 )
 def list_versions(session: Dependencies.Session):
+    # Ensure at least one version exists
+    _get_version(session, None)
     return session.exec(
         select(AssessmentVersion).order_by(AssessmentVersion.created_at.desc())
     ).all()
+
+
+@router.post(
+    "/assessment/versions/{version_id}/set-current",
+    response_model=AssessmentVersionOut,
+    operation_id="setCurrentVersion",
+)
+def set_current_version(version_id: int, session: Dependencies.Session):
+    target = session.get(AssessmentVersion, version_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail=f"Version {version_id} not found")
+    # Unset all current
+    existing = session.exec(select(AssessmentVersion).where(AssessmentVersion.is_current == True)).all()
+    for v in existing:
+        v.is_current = False
+        session.add(v)
+    target.is_current = True
+    session.add(target)
+    session.commit()
+    session.refresh(target)
+    return target
 
 
 @router.post(
@@ -273,8 +303,8 @@ def refresh_assessment(session: Dependencies.Session):
 # ---------------------------------------------------------------------------
 
 @router.get("/assessment/export/csv", operation_id="exportCsv")
-def export_csv(session: Dependencies.Session):
-    ver = _ensure_seeded(session)
+def export_csv(session: Dependencies.Session, version_id: int | None = None):
+    ver = _get_version(session, version_id)
     controls = session.exec(
         select(AssessmentControl).where(AssessmentControl.version_id == ver.id)
     ).all()
@@ -295,13 +325,13 @@ def export_csv(session: Dependencies.Session):
     return Response(
         content=buf.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=im8_compliance_assessment.csv"},
+        headers={"Content-Disposition": f"attachment; filename=im8_compliance_{ver.version_label}.csv"},
     )
 
 
 @router.get("/assessment/export/oscal", operation_id="exportOscal")
-def export_oscal(session: Dependencies.Session):
-    ver = _ensure_seeded(session)
+def export_oscal(session: Dependencies.Session, version_id: int | None = None):
+    ver = _get_version(session, version_id)
     controls = session.exec(
         select(AssessmentControl).where(AssessmentControl.version_id == ver.id)
     ).all()
@@ -318,5 +348,5 @@ def export_oscal(session: Dependencies.Session):
     return Response(
         content=json.dumps(ar, indent=2),
         media_type="application/json",
-        headers={"Content-Disposition": "attachment; filename=im8_assessment_results.json"},
+        headers={"Content-Disposition": f"attachment; filename=im8_assessment_{ver.version_label}.json"},
     )

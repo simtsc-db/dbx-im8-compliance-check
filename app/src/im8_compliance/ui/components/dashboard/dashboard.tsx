@@ -398,9 +398,15 @@ function ProfileBars({
 }
 
 // --- Main dashboard ---
-export function Dashboard() {
-  const { data: summary } = useGetAssessmentSummarySuspense(selector());
-  const { data: controls } = useListControlsSuspense(selector());
+export function Dashboard({ versionId }: { versionId?: number }) {
+  const { data: summary } = useGetAssessmentSummarySuspense({
+    params: { version_id: versionId ?? null },
+    ...selector(),
+  });
+  const { data: controls } = useListControlsSuspense({
+    params: { version_id: versionId ?? null },
+    ...selector(),
+  });
 
   const [groupFilter, setGroupFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");

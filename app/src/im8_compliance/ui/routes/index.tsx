@@ -1,16 +1,33 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Suspense } from "react";
-import { QueryErrorResetBoundary } from "@tanstack/react-query";
+import { Suspense, useState } from "react";
+import { QueryErrorResetBoundary, useQueryClient } from "@tanstack/react-query";
 import { ErrorBoundary } from "react-error-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dashboard } from "@/components/dashboard/dashboard";
 import { ModeToggle } from "@/components/apx/mode-toggle";
+import { VersionSelector } from "@/components/dashboard/version-selector";
 
 export const Route = createFileRoute("/")({
   component: () => <Index />,
 });
 
 function Index() {
+  const [versionId, setVersionId] = useState<number | undefined>(undefined);
+  const queryClient = useQueryClient();
+
+  const handleVersionChange = (id: number | undefined) => {
+    setVersionId(id);
+    queryClient.invalidateQueries({ queryKey: ["/api/assessment/summary"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/assessment/controls"] });
+  };
+
+  const csvUrl = versionId
+    ? `/api/assessment/export/csv?version_id=${versionId}`
+    : "/api/assessment/export/csv";
+  const oscalUrl = versionId
+    ? `/api/assessment/export/oscal?version_id=${versionId}`
+    : "/api/assessment/export/oscal";
+
   return (
     <div className="min-h-screen bg-background">
       <header className="bg-[#1b2a4a] text-white px-8 py-5 flex items-center justify-between">
@@ -21,15 +38,21 @@ function Index() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <Suspense fallback={<Skeleton className="h-8 w-[200px]" />}>
+            <VersionSelector
+              versionId={versionId}
+              onChange={handleVersionChange}
+            />
+          </Suspense>
           <ModeToggle />
           <a
-            href="/api/assessment/export/csv"
+            href={csvUrl}
             className="px-4 py-2 rounded-md border border-white/50 text-sm hover:bg-white/10 transition-colors"
           >
             Download CSV
           </a>
           <a
-            href="/api/assessment/export/oscal"
+            href={oscalUrl}
             className="px-4 py-2 rounded-md border border-white/50 text-sm hover:bg-white/10 transition-colors"
           >
             Download OSCAL JSON
@@ -67,7 +90,7 @@ function Index() {
                   </div>
                 }
               >
-                <Dashboard />
+                <Dashboard versionId={versionId} />
               </Suspense>
             </ErrorBoundary>
           )}

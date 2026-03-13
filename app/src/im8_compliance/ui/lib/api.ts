@@ -96,6 +96,7 @@ export interface VersionOut {
     version: string;
 }
 export interface ListControlsParams {
+    version_id?: number | null;
     group_id?: string | null;
     status?: string | null;
     search?: string | null;
@@ -104,6 +105,7 @@ export const listControls = async (params?: ListControlsParams, options?: Reques
     data: AssessmentControlOut[];
 }> =>{
     const searchParams = new URLSearchParams();
+    if (params?.version_id != null) searchParams.set("version_id", String(params?.version_id));
     if (params?.group_id != null) searchParams.set("group_id", String(params?.group_id));
     if (params?.status != null) searchParams.set("status", String(params?.status));
     if (params?.search != null) searchParams.set("search", String(params?.search));
@@ -203,10 +205,17 @@ export function useUpdateControl(options?: {
         ...options?.mutation
     });
 }
-export const exportCsv = async (options?: RequestInit): Promise<{
+export interface ExportCsvParams {
+    version_id?: number | null;
+}
+export const exportCsv = async (params?: ExportCsvParams, options?: RequestInit): Promise<{
     data: unknown;
 }> =>{
-    const res = await fetch("/api/assessment/export/csv", {
+    const searchParams = new URLSearchParams();
+    if (params?.version_id != null) searchParams.set("version_id", String(params?.version_id));
+    const queryString = searchParams.toString();
+    const url = queryString ? `/api/assessment/export/csv?${queryString}` : "/api/assessment/export/csv";
+    const res = await fetch(url, {
         ...options,
         method: "GET"
     });
@@ -224,41 +233,51 @@ export const exportCsv = async (options?: RequestInit): Promise<{
         data: await res.json()
     };
 };
-export const exportCsvKey = ()=>{
+export const exportCsvKey = (params?: ExportCsvParams)=>{
     return [
-        "/api/assessment/export/csv"
+        "/api/assessment/export/csv",
+        params
     ] as const;
 };
 export function useExportCsv<TData = {
     data: unknown;
 }>(options?: {
+    params?: ExportCsvParams;
     query?: Omit<UseQueryOptions<{
         data: unknown;
     }, ApiError, TData>, "queryKey" | "queryFn">;
 }) {
     return useQuery({
-        queryKey: exportCsvKey(),
-        queryFn: ()=>exportCsv(),
+        queryKey: exportCsvKey(options?.params),
+        queryFn: ()=>exportCsv(options?.params),
         ...options?.query
     });
 }
 export function useExportCsvSuspense<TData = {
     data: unknown;
 }>(options?: {
+    params?: ExportCsvParams;
     query?: Omit<UseSuspenseQueryOptions<{
         data: unknown;
     }, ApiError, TData>, "queryKey" | "queryFn">;
 }) {
     return useSuspenseQuery({
-        queryKey: exportCsvKey(),
-        queryFn: ()=>exportCsv(),
+        queryKey: exportCsvKey(options?.params),
+        queryFn: ()=>exportCsv(options?.params),
         ...options?.query
     });
 }
-export const exportOscal = async (options?: RequestInit): Promise<{
+export interface ExportOscalParams {
+    version_id?: number | null;
+}
+export const exportOscal = async (params?: ExportOscalParams, options?: RequestInit): Promise<{
     data: unknown;
 }> =>{
-    const res = await fetch("/api/assessment/export/oscal", {
+    const searchParams = new URLSearchParams();
+    if (params?.version_id != null) searchParams.set("version_id", String(params?.version_id));
+    const queryString = searchParams.toString();
+    const url = queryString ? `/api/assessment/export/oscal?${queryString}` : "/api/assessment/export/oscal";
+    const res = await fetch(url, {
         ...options,
         method: "GET"
     });
@@ -276,41 +295,51 @@ export const exportOscal = async (options?: RequestInit): Promise<{
         data: await res.json()
     };
 };
-export const exportOscalKey = ()=>{
+export const exportOscalKey = (params?: ExportOscalParams)=>{
     return [
-        "/api/assessment/export/oscal"
+        "/api/assessment/export/oscal",
+        params
     ] as const;
 };
 export function useExportOscal<TData = {
     data: unknown;
 }>(options?: {
+    params?: ExportOscalParams;
     query?: Omit<UseQueryOptions<{
         data: unknown;
     }, ApiError, TData>, "queryKey" | "queryFn">;
 }) {
     return useQuery({
-        queryKey: exportOscalKey(),
-        queryFn: ()=>exportOscal(),
+        queryKey: exportOscalKey(options?.params),
+        queryFn: ()=>exportOscal(options?.params),
         ...options?.query
     });
 }
 export function useExportOscalSuspense<TData = {
     data: unknown;
 }>(options?: {
+    params?: ExportOscalParams;
     query?: Omit<UseSuspenseQueryOptions<{
         data: unknown;
     }, ApiError, TData>, "queryKey" | "queryFn">;
 }) {
     return useSuspenseQuery({
-        queryKey: exportOscalKey(),
-        queryFn: ()=>exportOscal(),
+        queryKey: exportOscalKey(options?.params),
+        queryFn: ()=>exportOscal(options?.params),
         ...options?.query
     });
 }
-export const getAssessmentSummary = async (options?: RequestInit): Promise<{
+export interface GetAssessmentSummaryParams {
+    version_id?: number | null;
+}
+export const getAssessmentSummary = async (params?: GetAssessmentSummaryParams, options?: RequestInit): Promise<{
     data: AssessmentSummaryOut;
 }> =>{
-    const res = await fetch("/api/assessment/summary", {
+    const searchParams = new URLSearchParams();
+    if (params?.version_id != null) searchParams.set("version_id", String(params?.version_id));
+    const queryString = searchParams.toString();
+    const url = queryString ? `/api/assessment/summary?${queryString}` : "/api/assessment/summary";
+    const res = await fetch(url, {
         ...options,
         method: "GET"
     });
@@ -328,34 +357,37 @@ export const getAssessmentSummary = async (options?: RequestInit): Promise<{
         data: await res.json()
     };
 };
-export const getAssessmentSummaryKey = ()=>{
+export const getAssessmentSummaryKey = (params?: GetAssessmentSummaryParams)=>{
     return [
-        "/api/assessment/summary"
+        "/api/assessment/summary",
+        params
     ] as const;
 };
 export function useGetAssessmentSummary<TData = {
     data: AssessmentSummaryOut;
 }>(options?: {
+    params?: GetAssessmentSummaryParams;
     query?: Omit<UseQueryOptions<{
         data: AssessmentSummaryOut;
     }, ApiError, TData>, "queryKey" | "queryFn">;
 }) {
     return useQuery({
-        queryKey: getAssessmentSummaryKey(),
-        queryFn: ()=>getAssessmentSummary(),
+        queryKey: getAssessmentSummaryKey(options?.params),
+        queryFn: ()=>getAssessmentSummary(options?.params),
         ...options?.query
     });
 }
 export function useGetAssessmentSummarySuspense<TData = {
     data: AssessmentSummaryOut;
 }>(options?: {
+    params?: GetAssessmentSummaryParams;
     query?: Omit<UseSuspenseQueryOptions<{
         data: AssessmentSummaryOut;
     }, ApiError, TData>, "queryKey" | "queryFn">;
 }) {
     return useSuspenseQuery({
-        queryKey: getAssessmentSummaryKey(),
-        queryFn: ()=>getAssessmentSummary(),
+        queryKey: getAssessmentSummaryKey(options?.params),
+        queryFn: ()=>getAssessmentSummary(options?.params),
         ...options?.query
     });
 }
@@ -439,6 +471,42 @@ export function useRefreshAssessment(options?: {
 }) {
     return useMutation({
         mutationFn: ()=>refreshAssessment(),
+        ...options?.mutation
+    });
+}
+export interface SetCurrentVersionParams {
+    version_id: number;
+}
+export const setCurrentVersion = async (params: SetCurrentVersionParams, options?: RequestInit): Promise<{
+    data: AssessmentVersionOut;
+}> =>{
+    const res = await fetch(`/api/assessment/versions/${params.version_id}/set-current`, {
+        ...options,
+        method: "POST"
+    });
+    if (!res.ok) {
+        const body = await res.text();
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(body);
+        } catch  {
+            parsed = body;
+        }
+        throw new ApiError(res.status, res.statusText, parsed);
+    }
+    return {
+        data: await res.json()
+    };
+};
+export function useSetCurrentVersion(options?: {
+    mutation?: UseMutationOptions<{
+        data: AssessmentVersionOut;
+    }, ApiError, {
+        params: SetCurrentVersionParams;
+    }>;
+}) {
+    return useMutation({
+        mutationFn: (vars)=>setCurrentVersion(vars.params),
         ...options?.mutation
     });
 }
