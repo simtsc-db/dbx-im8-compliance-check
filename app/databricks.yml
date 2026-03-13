@@ -1,0 +1,31 @@
+bundle:
+  name: "im8-assess"
+
+workspace:
+  profile: fe-vm-serverless-sandbox-simtsc-new
+
+sync:
+  include:
+    - .build
+
+artifacts:
+  default:
+    build: apx build
+
+resources:
+  apps:
+    im8-assess-app:
+      name: "im8-assess"
+      description: "IM8 Reform Compliance Assessment - Databricks Platform"
+      source_code_path: ./.build
+      resources:
+        - name: "db"
+          database:
+            database_name: "databricks_postgres"
+            instance_name: "im8-v2"
+            permission: "CAN_CONNECT_AND_CREATE"
+
+targets:
+  dev:
+    mode: development
+    default: true

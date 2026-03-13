@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+dist/
+
+# Node
+node_modules/
+.build/
+
+# IDE
+.DS_Store
+.idea/
+.vscode/
+
+# APX
+app/.build/
+app/node_modules/
+
+# Databricks
+.databricks/
+*.tfstate
+*.tfstate.backup
+
+# Tech standards repo (cloned at runtime)
+tech-standards/
+
+# Env
+.env

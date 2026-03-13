@@ -1,0 +1,1 @@
+command: ["uvicorn", "im8_compliance.backend.app:app", "--workers", "2"]

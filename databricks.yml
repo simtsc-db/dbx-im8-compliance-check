@@ -1,0 +1,10 @@
+bundle:
+  name: im8-compliance-app
+
+workspace:
+  profile: fe-vm-serverless-sandbox-simtsc-new
+
+targets:
+  dev:
+    mode: development
+    default: true
