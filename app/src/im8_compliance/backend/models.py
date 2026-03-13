@@ -48,6 +48,9 @@ class AssessmentControl(SQLModel, table=True):
     statement: str = ""
     guidance: str = ""
     risk_statement: str = ""
+    published: str = ""
+    last_modified_date: str = ""
+    references: str = ""
     compliance_status: str
     databricks_capability: str = ""
     evidence_url: str = ""
@@ -96,6 +99,9 @@ class AssessmentControlOut(BaseModel):
     statement: str
     guidance: str
     risk_statement: str
+    published: str
+    last_modified_date: str
+    references: str
     compliance_status: str
     databricks_capability: str
     evidence_url: str

@@ -1,5 +1,8 @@
 """
-IM8 Compliance Engine — OSCAL parsing + Databricks compliance mapping.
+IM8 Compliance Engine — Databricks compliance mapping + cloud-specific URLs.
+
+OSCAL parsing is delegated to oscal_parser.py for proper handling of nested
+parts, parameter resolution, and back-matter reference resolution.
 """
 
 from __future__ import annotations
@@ -10,106 +13,7 @@ import subprocess
 import uuid
 from datetime import datetime, timezone
 
-
-# ---------------------------------------------------------------------------
-# OSCAL Parser
-# ---------------------------------------------------------------------------
-
-def _load_json(path: str) -> dict:
-    with open(path) as f:
-        return json.load(f)
-
-
-import re
-
-
-def _resolve_params(prose: str, params: dict[str, dict]) -> str:
-    """Resolve OSCAL {{ insert: param, <id> }} references to human-readable text."""
-    def _replacer(match: re.Match) -> str:
-        param_id = match.group(1).strip()
-        p = params.get(param_id, {})
-        label = p.get("label", param_id)
-        # If param has select choices, show them
-        select = p.get("select", {})
-        choices = select.get("choice", [])
-        if choices:
-            return f"[{' / '.join(choices)}]"
-        return f"[{label}]"
-    return re.sub(r"\{\{\s*insert:\s*param,\s*([^}]+)\s*\}\}", _replacer, prose)
-
-
-def parse_catalog(catalog_path: str) -> list[dict]:
-    data = _load_json(catalog_path)
-    catalog = data.get("catalog", data)
-    controls: list[dict] = []
-    for group in catalog.get("groups", []):
-        group_id = group["id"]
-        group_title = group["title"]
-        for ctrl in group.get("controls", []):
-            # Build param lookup for this control
-            params: dict[str, dict] = {}
-            for p in ctrl.get("params", []):
-                params[p["id"]] = p
-
-            statement = guidance = risk_statement = ""
-            for part in ctrl.get("parts", []):
-                if part.get("name") == "statement":
-                    statement = _resolve_params(part.get("prose", ""), params)
-                elif part.get("name") == "guidance":
-                    guidance = _resolve_params(part.get("prose", ""), params)
-            for prop in ctrl.get("props", []):
-                if prop.get("name") == "risk-statement":
-                    risk_statement = prop.get("value", "")
-            controls.append(dict(
-                control_id=ctrl["id"], control_title=ctrl["title"],
-                group_id=group_id, group_title=group_title,
-                statement=statement, guidance=guidance,
-                risk_statement=risk_statement,
-            ))
-    return controls
-
-
-def resolve_profiles(profiles_dir: str) -> dict[str, set[str]]:
-    files = [
-        "low-risk-level-0.json", "low-risk-level-1.json", "low-risk-level-2.json",
-        "medium-risk-level-0.json", "medium-risk-level-1.json", "medium-risk-level-2.json",
-    ]
-    raw: dict[str, dict] = {}
-    for pf in files:
-        path = os.path.join(profiles_dir, pf)
-        if not os.path.exists(path):
-            continue
-        data = _load_json(path)
-        profile = data.get("profile", data)
-        meta = profile.get("metadata", {})
-        label = next((p["value"] for p in meta.get("props", []) if p["name"] == "label"), pf)
-        ids: set[str] = set()
-        imports_profiles: list[str] = []
-        for imp in profile.get("imports", []):
-            if "include-all" in imp:
-                imports_profiles.append(imp["href"])
-            for ic in imp.get("include-controls", []):
-                ids.update(ic.get("with-ids", []))
-        raw[pf] = dict(label=label, control_ids=ids, imports_profiles=imports_profiles)
-
-    resolved: dict[str, set[str]] = {}
-
-    def _resolve(filename: str) -> set[str]:
-        if filename in resolved:
-            return resolved[filename]
-        p = raw.get(filename, {})
-        ids = set(p.get("control_ids", set()))
-        for href in p.get("imports_profiles", []):
-            ids |= _resolve(href.split("/")[-1])
-        resolved[filename] = ids
-        return ids
-
-    result: dict[str, set[str]] = {}
-    for pf in files:
-        if pf in raw:
-            _resolve(pf)
-            result[raw[pf]["label"]] = resolved[pf]
-    return result
+from .oscal_parser import parse_catalog, resolve_profiles  # noqa: F401
 
 
 def clone_or_pull_repo(target: str = "/tmp/tech-standards") -> str:
@@ -498,8 +402,10 @@ def build_assessment_rows(
         default_url = m["url"]
         cloud_urls = CLOUD_URLS.get(cid, {})
         cloud_notes = CLOUD_NOTES.get(cid, {})
-        rows.append(dict(
-            **ctrl,
+        # Rename last_modified -> last_modified_date to match DB model
+        row = dict(**ctrl)
+        row["last_modified_date"] = row.pop("last_modified", "")
+        row.update(
             compliance_status=m["status"],
             databricks_capability=m["capability"],
             evidence_url=default_url,
@@ -515,7 +421,8 @@ def build_assessment_rows(
             profile_medium_risk_level_0=cid in profiles.get("medium-risk-level-0", set()),
             profile_medium_risk_level_1=cid in profiles.get("medium-risk-level-1", set()),
             profile_medium_risk_level_2=cid in profiles.get("medium-risk-level-2", set()),
-        ))
+        )
+        rows.append(row)
     return rows
 
 

@@ -28,6 +28,7 @@ export interface AssessmentControlOut {
     group_title: string;
     guidance: string;
     id: number;
+    last_modified_date: string;
     notes: string;
     profile_low_risk_level_0: boolean;
     profile_low_risk_level_1: boolean;
@@ -35,6 +36,8 @@ export interface AssessmentControlOut {
     profile_medium_risk_level_0: boolean;
     profile_medium_risk_level_1: boolean;
     profile_medium_risk_level_2: boolean;
+    published: string;
+    references: string;
     risk_statement: string;
     statement: string;
     version_id: number;
