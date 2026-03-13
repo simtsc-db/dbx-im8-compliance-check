@@ -13,6 +13,10 @@ artifacts:
     build: apx build
 
 resources:
+  database_instances:
+    im8-db:
+      name: "im8-assess-db"
+      capacity: "CU_1"
   apps:
     im8-assess-app:
       name: "im8-assess"
@@ -21,8 +25,8 @@ resources:
       resources:
         - name: "db"
           database:
-            database_name: "databricks_postgres"
-            instance_name: "im8-v2"
+            database_name: "im8app"
+            instance_name: ${resources.database_instances.im8-db.name}
             permission: "CAN_CONNECT_AND_CREATE"
 
 targets:

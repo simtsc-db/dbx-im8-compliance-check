@@ -32,7 +32,7 @@ class DatabaseConfig(BaseSettings):
         description="The name of the database", default="databricks_postgres"
     )
     instance_name: str = Field(
-        description="The name of the database instance", validation_alias="PGAPPNAME"
+        description="The name of the database instance", default="", validation_alias="PGAPPNAME"
     )
 
 
@@ -61,15 +61,24 @@ def _build_engine_url(
 
     # Production mode: use Databricks Database
     logger.info(f"Using Databricks database instance: {db_config.instance_name}")
+
+    # When deployed as a Databricks App with a database resource, PGHOST/PGUSER/PGDATABASE
+    # are automatically injected. Use them directly.
+    host = os.environ.get("PGHOST")
+    if host:
+        port = db_config.port
+        database = os.environ.get("PGDATABASE", db_config.database_name)
+        username = os.environ.get("PGUSER", ws.config.client_id or "")
+        logger.info(f"[Lakebase] Using App-injected PG env: host={host}, user={username}, db={database}", flush=True)
+        return f"postgresql+psycopg://{username}:@{host}:{port}/{database}"
+
+    # Fallback: use SDK to look up instance
     instance = ws.database.get_database_instance(db_config.instance_name)
-    prefix = "postgresql+psycopg"
     host = instance.read_write_dns
     port = db_config.port
     database = db_config.database_name
-    username = (
-        ws.config.client_id if ws.config.client_id else ws.current_user.me().user_name
-    )
-    return f"{prefix}://{username}:@{host}:{port}/{database}"
+    username = ws.config.client_id if ws.config.client_id else ws.current_user.me().user_name
+    return f"postgresql+psycopg://{username}:@{host}:{port}/{database}"
 
 
 def create_db_engine(db_config: DatabaseConfig, ws: WorkspaceClient) -> Engine:
@@ -89,9 +98,14 @@ def create_db_engine(db_config: DatabaseConfig, ws: WorkspaceClient) -> Engine:
 
     engine = create_engine(engine_url, **engine_kwargs)
 
+    # Resolve the actual database instance name for credential generation.
+    # PGAPPNAME is the app name (not DB instance name), so use DB_INSTANCE_NAME env var.
+    _instance_name = os.environ.get("DB_INSTANCE_NAME", db_config.instance_name)
+    logger.info(f"[Lakebase] Credential instance name: {_instance_name}", flush=True)
+
     def before_connect(dialect, conn_rec, cargs, cparams):
         cred = ws.database.generate_database_credential(
-            instance_names=[db_config.instance_name]
+            instance_names=[_instance_name]
         )
         cparams["password"] = cred.token
 
@@ -111,13 +125,6 @@ def validate_db(engine: Engine, db_config: DatabaseConfig) -> None:
         logger.info(
             f"Validating database connection to instance {db_config.instance_name}"
         )
-        try:
-            ws = WorkspaceClient()
-            ws.database.get_database_instance(db_config.instance_name)
-        except NotFound:
-            raise ValueError(
-                f"Database instance {db_config.instance_name} does not exist"
-            )
 
     try:
         with Session(engine) as session:
@@ -135,9 +142,16 @@ def validate_db(engine: Engine, db_config: DatabaseConfig) -> None:
 
 
 def initialize_models(engine: Engine) -> None:
-    """Create all SQLModel tables."""
+    """Create all SQLModel tables (idempotent)."""
     logger.info("Initializing database models")
-    SQLModel.metadata.create_all(engine)
+    try:
+        SQLModel.metadata.create_all(engine)
+    except Exception as e:
+        # Race condition: another worker may have created tables simultaneously
+        if "already exists" in str(e) or "UniqueViolation" in str(e) or "duplicate key" in str(e):
+            logger.info("Tables already exist, skipping creation")
+        else:
+            raise
     logger.info("Database models initialized successfully")
 
 
@@ -148,7 +162,12 @@ class _LakebaseDependency(LifespanDependency):
     @asynccontextmanager
     async def lifespan(self, app: FastAPI) -> AsyncGenerator[None, None]:
         try:
+            # Log all PG* and DB_* env vars for debugging
+            pg_vars = {k: v for k, v in os.environ.items() if k.startswith("PG") or k.startswith("DB_")}
+            logger.info(f"[Lakebase] Database env vars: {pg_vars}", flush=True)
+
             db_config = DatabaseConfig()  # ty: ignore[missing-argument]
+            logger.info(f"[Lakebase] DatabaseConfig: instance={db_config.instance_name}, db={db_config.database_name}, port={db_config.port}", flush=True)
             ws = app.state.workspace_client
 
             engine = create_db_engine(db_config, ws)
@@ -158,7 +177,9 @@ class _LakebaseDependency(LifespanDependency):
             app.state.engine = engine
             logger.info("Lakebase connection established successfully")
         except Exception as e:
+            import traceback
             logger.warning(f"Lakebase unavailable ({e}), falling back to SQLite")
+            logger.warning(f"Lakebase error detail: {traceback.format_exc()}")
             engine = create_engine("sqlite:///im8_compliance.db")
             SQLModel.metadata.create_all(engine)
             app.state.engine = engine

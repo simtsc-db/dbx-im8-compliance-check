@@ -1,1 +1,4 @@
 command: ["uvicorn", "im8_compliance.backend.app:app", "--workers", "2"]
+env:
+  - name: DB_INSTANCE_NAME
+    value: "im8-assess-db"
