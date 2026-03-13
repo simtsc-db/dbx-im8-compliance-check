@@ -16,7 +16,6 @@ from .compliance_engine import (
     STATUS_COLORS,
     build_assessment_rows,
     clone_or_pull_repo,
-    to_oscal_assessment_results,
 )
 from .core import Dependencies, create_router
 from .models import (
@@ -332,24 +331,3 @@ def export_csv(session: Dependencies.Session, version_id: int | None = None):
     )
 
 
-@router.get("/assessment/export/oscal", operation_id="exportOscal")
-def export_oscal(session: Dependencies.Session, version_id: int | None = None):
-    ver = _get_version(session, version_id)
-    controls = session.exec(
-        select(AssessmentControl).where(AssessmentControl.version_id == ver.id)
-    ).all()
-    rows = [
-        dict(
-            control_id=c.control_id, control_title=c.control_title,
-            compliance_status=c.compliance_status,
-            databricks_capability=c.databricks_capability,
-            evidence_url=c.evidence_url, statement=c.statement,
-        )
-        for c in controls
-    ]
-    ar = to_oscal_assessment_results(rows)
-    return Response(
-        content=json.dumps(ar, indent=2),
-        media_type="application/json",
-        headers={"Content-Disposition": f"attachment; filename=im8_assessment_{ver.version_label}.json"},
-    )

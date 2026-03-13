@@ -24,9 +24,6 @@ function Index() {
   const csvUrl = versionId
     ? `/api/assessment/export/csv?version_id=${versionId}`
     : "/api/assessment/export/csv";
-  const oscalUrl = versionId
-    ? `/api/assessment/export/oscal?version_id=${versionId}`
-    : "/api/assessment/export/oscal";
 
   return (
     <div className="min-h-screen bg-background">
@@ -50,12 +47,6 @@ function Index() {
             className="px-4 py-2 rounded-md border border-white/50 text-sm hover:bg-white/10 transition-colors"
           >
             Download CSV
-          </a>
-          <a
-            href={oscalUrl}
-            className="px-4 py-2 rounded-md border border-white/50 text-sm hover:bg-white/10 transition-colors"
-          >
-            Download OSCAL JSON
           </a>
         </div>
       </header>
