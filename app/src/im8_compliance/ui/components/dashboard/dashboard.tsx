@@ -4,7 +4,7 @@ import {
   useListControlsSuspense,
 } from "@/lib/api";
 import type {
-  AssessmentControlOut,
+  ControlOut,
   StatusSummary,
   GroupSummary,
 } from "@/lib/api";
@@ -28,14 +28,15 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 
-/** Render text containing markdown links [text](url) as clickable spans. */
 function RichText({ text }: { text: string }) {
   if (!text) return null;
-  const parts = text.split(/(\[[^\]]+\]\([^)]+\))/g);
+  // Regex allows balanced parentheses inside URLs (e.g. .aspx paths with (For-Cloud))
+  const mdLink = /(\[[^\]]+\]\((?:[^()]+|\([^()]*\))+\))/g;
+  const parts = text.split(mdLink);
   return (
     <>
       {parts.map((part, i) => {
-        const m = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+        const m = part.match(/^\[([^\]]+)\]\(((?:[^()]+|\([^()]*\))+)\)$/);
         if (m) {
           return (
             <a
@@ -55,14 +56,28 @@ function RichText({ text }: { text: string }) {
   );
 }
 
-/** Format ISO date to short date string. */
-function fmtDate(iso: string): string {
+function fmtDate(iso: string | null): string {
   if (!iso) return "";
   try {
     return new Date(iso).toLocaleDateString("en-SG", {
       year: "numeric",
       month: "short",
       day: "numeric",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function fmtDateTime(iso: string | null): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("en-SG", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
     });
   } catch {
     return iso;
@@ -78,7 +93,7 @@ const STATUS_COLORS: Record<string, string> = {
   "Insufficient Information": "#e74c3c",
 };
 
-const PROFILE_DEFS: { key: keyof AssessmentControlOut; label: string; short: string }[] = [
+const PROFILE_DEFS: { key: keyof ControlOut; label: string; short: string }[] = [
   { key: "profile_low_risk_level_0", label: "Low Risk Level 0", short: "Low L0" },
   { key: "profile_low_risk_level_1", label: "Low Risk Level 1", short: "Low L1" },
   { key: "profile_low_risk_level_2", label: "Low Risk Level 2", short: "Low L2" },
@@ -102,7 +117,6 @@ const CLOUD_COLORS: Record<string, { bg: string; text: string }> = {
   GCP: { bg: "#AF87FF", text: "#000" },
 };
 
-// --- Tooltip wrapper ---
 function Tip({
   children,
   text,
@@ -120,7 +134,6 @@ function Tip({
   );
 }
 
-// --- Cloud pill ---
 function CloudPill({
   cloud,
   url,
@@ -153,7 +166,6 @@ function CloudPill({
   return note ? <Tip text={label}>{inner}</Tip> : inner;
 }
 
-// --- Donut chart with tooltips ---
 function DonutChart({
   data,
   total,
@@ -278,7 +290,6 @@ function DonutChart({
   );
 }
 
-// --- Horizontal bar chart with tooltip ---
 function HorizontalBar({ groups }: { groups: GroupSummary[] }) {
   const maxTotal = Math.max(...groups.map((g) => g.total));
   const [hovered, setHovered] = useState<{
@@ -375,7 +386,6 @@ function HorizontalBar({ groups }: { groups: GroupSummary[] }) {
   );
 }
 
-// --- Profile bars with tooltip ---
 function ProfileBars({
   profiles,
 }: {
@@ -439,13 +449,13 @@ function ProfileBars({
 }
 
 // --- Main dashboard ---
-export function Dashboard({ versionId }: { versionId?: number }) {
+export function Dashboard({ catalogVersion }: { catalogVersion?: string }) {
   const { data: summary } = useGetAssessmentSummarySuspense({
-    params: { version_id: versionId ?? null },
+    params: { catalog_version: catalogVersion ?? null },
     ...selector(),
   });
   const { data: controls } = useListControlsSuspense({
-    params: { version_id: versionId ?? null },
+    params: { catalog_version: catalogVersion ?? null },
     ...selector(),
   });
 
@@ -458,7 +468,7 @@ export function Dashboard({ versionId }: { versionId?: number }) {
     ...new Map(controls.map((c) => [c.group_id, c.group_title])),
   ];
 
-  const filtered = controls.filter((c: AssessmentControlOut) => {
+  const filtered = controls.filter((c: ControlOut) => {
     if (groupFilter !== "all" && c.group_id !== groupFilter) return false;
     if (statusFilter !== "all" && c.compliance_status !== statusFilter)
       return false;
@@ -478,12 +488,20 @@ export function Dashboard({ versionId }: { versionId?: number }) {
     return true;
   });
 
-  function getControlProfiles(c: AssessmentControlOut): string[] {
+  function getControlProfiles(c: ControlOut): string[] {
     return PROFILE_DEFS.filter((p) => c[p.key]).map((p) => p.short);
   }
 
   return (
     <div className="space-y-6">
+      {/* Catalog version banner */}
+      <div className="flex items-center justify-between text-xs text-muted-foreground">
+        <span>IM8 Reform v{summary.catalog_version}</span>
+        {controls.length > 0 && controls[0].assessed_at && (
+          <span>Evidence last updated: {fmtDateTime(controls[0].assessed_at)}</span>
+        )}
+      </div>
+
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
         {summary.by_status.map((s) => (
@@ -567,8 +585,7 @@ export function Dashboard({ versionId }: { versionId?: number }) {
                   className="underline"
                 >
                   GovTechSG/tech-standards
-                </a>{" "}
-                — IM8 Reform OSCAL Catalog v2025.05.13
+                </a>
               </p>
             </div>
           </CardContent>
@@ -653,14 +670,13 @@ export function Dashboard({ versionId }: { versionId?: number }) {
                   <TableHead className="w-[140px]">Status</TableHead>
                   <TableHead>Requirement</TableHead>
                   <TableHead>Databricks Capability</TableHead>
-                  <TableHead className="w-[90px]">Published</TableHead>
                   <TableHead className="w-[90px]">Modified</TableHead>
                   <TableHead className="w-[160px]">Profiles</TableHead>
                   <TableHead className="w-[140px]">Cloud Docs</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((c: AssessmentControlOut) => (
+                {filtered.map((c: ControlOut) => (
                   <TableRow key={c.control_id}>
                     <TableCell className="font-mono text-xs">
                       {c.control_id}
@@ -685,26 +701,16 @@ export function Dashboard({ versionId }: { versionId?: number }) {
                     <TableCell className="text-xs max-w-[300px] whitespace-pre-line">
                       <RichText text={c.statement} />
                       {c.references && (() => {
-                        try {
-                          const refs = JSON.parse(c.references) as { text: string; resource_title: string; resource_url: string }[];
-                          if (refs.length === 0) return null;
-                          return (
-                            <div className="mt-1.5 pt-1.5 border-t border-muted space-y-0.5">
-                              <div className="text-[10px] font-semibold text-muted-foreground">References:</div>
-                              {refs.map((r, i) => (
-                                <div key={i} className="text-[10px] text-muted-foreground">
-                                  {r.resource_url ? (
-                                    <a href={r.resource_url} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
-                                      {r.text}
-                                    </a>
-                                  ) : (
-                                    <span>{r.text}</span>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          );
-                        } catch { return null; }
+                        const refs = c.references.split(";").filter(Boolean);
+                        if (refs.length === 0) return null;
+                        return (
+                          <div className="mt-1.5 pt-1.5 border-t border-muted space-y-0.5">
+                            <div className="text-[10px] font-semibold text-muted-foreground">References:</div>
+                            {refs.map((r, i) => (
+                              <div key={i} className="text-[10px] text-muted-foreground"><RichText text={r.trim()} /></div>
+                            ))}
+                          </div>
+                        );
                       })()}
                     </TableCell>
                     <TableCell className="text-xs max-w-[300px]">
@@ -739,12 +745,14 @@ export function Dashboard({ versionId }: { versionId?: number }) {
                           )}
                         </div>
                       )}
+                      {c.assessed_by && (
+                        <div className="mt-1 text-[9px] text-muted-foreground/60">
+                          Assessed by {c.assessed_by} on {fmtDateTime(c.assessed_at)}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-[10px] text-muted-foreground whitespace-nowrap">
-                      {fmtDate(c.published)}
-                    </TableCell>
-                    <TableCell className="text-[10px] text-muted-foreground whitespace-nowrap">
-                      {fmtDate(c.last_modified_date)}
+                      {fmtDate(c.last_modified)}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">

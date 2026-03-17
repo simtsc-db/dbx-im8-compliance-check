@@ -1,4 +1,4 @@
-import { useListVersionsSuspense } from "@/lib/api";
+import { useListCatalogVersionsSuspense } from "@/lib/api";
 import selector from "@/lib/selector";
 import {
   Select,
@@ -9,47 +9,42 @@ import {
 } from "@/components/ui/select";
 
 interface VersionSelectorProps {
-  versionId: number | undefined;
-  onChange: (id: number | undefined) => void;
+  catalogVersion: string | undefined;
+  onChange: (version: string | undefined) => void;
 }
 
-export function VersionSelector({ versionId, onChange }: VersionSelectorProps) {
-  const { data: versions } = useListVersionsSuspense(selector());
+export function VersionSelector({ catalogVersion, onChange }: VersionSelectorProps) {
+  const { data: versions } = useListCatalogVersionsSuspense(selector());
 
-  const current = versions.find((v) => v.is_current);
-  const selectedValue = versionId !== undefined ? String(versionId) : "current";
+  const selectedValue = catalogVersion ?? "latest";
 
   return (
     <Select
       value={selectedValue}
       onValueChange={(val) => {
-        if (val === "current") {
-          onChange(undefined);
-        } else {
-          onChange(Number(val));
-        }
+        onChange(val === "latest" ? undefined : val);
       }}
     >
-      <SelectTrigger className="w-[220px] bg-white/10 border-white/30 text-white text-xs h-8">
-        <SelectValue placeholder="Select version" />
+      <SelectTrigger className="w-[260px] bg-white/10 border-white/30 text-white text-xs h-8">
+        <SelectValue placeholder="Select IM8 version" />
       </SelectTrigger>
       <SelectContent>
-        {current && (
-          <SelectItem value="current">
-            <span className="font-semibold">{current.version_label}</span>
-            <span className="text-muted-foreground ml-1.5">(current)</span>
+        <SelectItem value="latest">
+          <span className="font-semibold">Latest</span>
+          {versions.length > 0 && (
+            <span className="text-muted-foreground ml-1.5">
+              (v{versions[0].catalog_version})
+            </span>
+          )}
+        </SelectItem>
+        {versions.map((v) => (
+          <SelectItem key={v.catalog_version} value={v.catalog_version}>
+            <span>IM8 Reform v{v.catalog_version}</span>
+            <span className="text-muted-foreground ml-1.5 text-[10px]">
+              {v.control_count} controls
+            </span>
           </SelectItem>
-        )}
-        {versions
-          .filter((v) => !v.is_current)
-          .map((v) => (
-            <SelectItem key={v.id} value={String(v.id)}>
-              <span>{v.version_label}</span>
-              <span className="text-muted-foreground ml-1.5 text-[10px]">
-                {new Date(v.created_at).toLocaleDateString()}
-              </span>
-            </SelectItem>
-          ))}
+        ))}
       </SelectContent>
     </Select>
   );

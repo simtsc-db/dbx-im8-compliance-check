@@ -12,17 +12,17 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const [versionId, setVersionId] = useState<number | undefined>(undefined);
+  const [catalogVersion, setCatalogVersion] = useState<string | undefined>(undefined);
   const queryClient = useQueryClient();
 
-  const handleVersionChange = (id: number | undefined) => {
-    setVersionId(id);
+  const handleVersionChange = (version: string | undefined) => {
+    setCatalogVersion(version);
     queryClient.invalidateQueries({ queryKey: ["/api/assessment/summary"] });
     queryClient.invalidateQueries({ queryKey: ["/api/assessment/controls"] });
   };
 
-  const csvUrl = versionId
-    ? `/api/assessment/export/csv?version_id=${versionId}`
+  const csvUrl = catalogVersion
+    ? `/api/assessment/export/csv?catalog_version=${catalogVersion}`
     : "/api/assessment/export/csv";
 
   return (
@@ -35,9 +35,9 @@ function Index() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <Suspense fallback={<Skeleton className="h-8 w-[200px]" />}>
+          <Suspense fallback={<Skeleton className="h-8 w-[260px]" />}>
             <VersionSelector
-              versionId={versionId}
+              catalogVersion={catalogVersion}
               onChange={handleVersionChange}
             />
           </Suspense>
@@ -81,7 +81,7 @@ function Index() {
                   </div>
                 }
               >
-                <Dashboard versionId={versionId} />
+                <Dashboard catalogVersion={catalogVersion} />
               </Suspense>
             </ErrorBoundary>
           )}
@@ -92,7 +92,7 @@ function Index() {
           Based on publicly available Databricks documentation. Controls marked
           &apos;Customer Responsibility&apos; require agency implementation.
         </p>
-        <p>IM8 Reform Catalog v2025.05.13 | OSCAL v1.1.2</p>
+        <p>Evidence gathered by AI agent — verify with official documentation.</p>
       </footer>
     </div>
   );

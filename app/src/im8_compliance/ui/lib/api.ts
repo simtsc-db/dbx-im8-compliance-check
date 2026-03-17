@@ -1,5 +1,5 @@
-import { useQuery, useSuspenseQuery, useMutation } from "@tanstack/react-query";
-import type { UseQueryOptions, UseSuspenseQueryOptions, UseMutationOptions } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import type { UseQueryOptions, UseSuspenseQueryOptions } from "@tanstack/react-query";
 export class ApiError extends Error {
     status: number;
     statusText: string;
@@ -12,7 +12,22 @@ export class ApiError extends Error {
         this.body = body;
     }
 }
-export interface AssessmentControlOut {
+export interface AssessmentSummaryOut {
+    by_group: GroupSummary[];
+    by_profile: ProfileCoverage[];
+    by_status: StatusSummary[];
+    catalog_version: string;
+    total_controls: number;
+}
+export interface CatalogVersionOut {
+    catalog_last_modified: string | null;
+    catalog_version: string;
+    control_count: number;
+}
+export interface ControlOut {
+    assessed_at: string | null;
+    assessed_by: string | null;
+    catalog_version: string;
     cloud_note_aws: string;
     cloud_note_azure: string;
     cloud_note_gcp: string;
@@ -20,46 +35,24 @@ export interface AssessmentControlOut {
     control_id: string;
     control_title: string;
     databricks_capability: string;
-    evidence_url: string;
     evidence_url_aws: string;
     evidence_url_azure: string;
     evidence_url_gcp: string;
     group_id: string;
     group_title: string;
-    guidance: string;
-    id: number;
-    last_modified_date: string;
-    notes: string;
+    last_modified: string | null;
     profile_low_risk_level_0: boolean;
     profile_low_risk_level_1: boolean;
     profile_low_risk_level_2: boolean;
     profile_medium_risk_level_0: boolean;
     profile_medium_risk_level_1: boolean;
     profile_medium_risk_level_2: boolean;
-    published: string;
+    published: string | null;
+    recommendations: string;
     references: string;
-    risk_statement: string;
+    risk_rationale: string;
+    ssp_profile_level: string;
     statement: string;
-    version_id: number;
-}
-export interface AssessmentSummaryOut {
-    by_group: GroupSummary[];
-    by_profile: ProfileCoverage[];
-    by_status: StatusSummary[];
-    total_controls: number;
-}
-export interface AssessmentVersionOut {
-    created_at: string;
-    description: string;
-    id: number;
-    is_current: boolean;
-    version_label: string;
-}
-export interface ControlUpdateIn {
-    compliance_status?: string | null;
-    databricks_capability?: string | null;
-    evidence_url?: string | null;
-    notes?: string | null;
 }
 export interface GroupSummary {
     compliant: number;
@@ -99,16 +92,16 @@ export interface VersionOut {
     version: string;
 }
 export interface ListControlsParams {
-    version_id?: number | null;
+    catalog_version?: string | null;
     group_id?: string | null;
     status?: string | null;
     search?: string | null;
 }
 export const listControls = async (params?: ListControlsParams, options?: RequestInit): Promise<{
-    data: AssessmentControlOut[];
+    data: ControlOut[];
 }> =>{
     const searchParams = new URLSearchParams();
-    if (params?.version_id != null) searchParams.set("version_id", String(params?.version_id));
+    if (params?.catalog_version != null) searchParams.set("catalog_version", String(params?.catalog_version));
     if (params?.group_id != null) searchParams.set("group_id", String(params?.group_id));
     if (params?.status != null) searchParams.set("status", String(params?.status));
     if (params?.search != null) searchParams.set("search", String(params?.search));
@@ -139,11 +132,11 @@ export const listControlsKey = (params?: ListControlsParams)=>{
     ] as const;
 };
 export function useListControls<TData = {
-    data: AssessmentControlOut[];
+    data: ControlOut[];
 }>(options?: {
     params?: ListControlsParams;
     query?: Omit<UseQueryOptions<{
-        data: AssessmentControlOut[];
+        data: ControlOut[];
     }, ApiError, TData>, "queryKey" | "queryFn">;
 }) {
     return useQuery({
@@ -153,11 +146,11 @@ export function useListControls<TData = {
     });
 }
 export function useListControlsSuspense<TData = {
-    data: AssessmentControlOut[];
+    data: ControlOut[];
 }>(options?: {
     params?: ListControlsParams;
     query?: Omit<UseSuspenseQueryOptions<{
-        data: AssessmentControlOut[];
+        data: ControlOut[];
     }, ApiError, TData>, "queryKey" | "queryFn">;
 }) {
     return useSuspenseQuery({
@@ -166,56 +159,14 @@ export function useListControlsSuspense<TData = {
         ...options?.query
     });
 }
-export interface UpdateControlParams {
-    control_id: string;
-}
-export const updateControl = async (params: UpdateControlParams, data: ControlUpdateIn, options?: RequestInit): Promise<{
-    data: AssessmentControlOut;
-}> =>{
-    const res = await fetch(`/api/assessment/controls/${params.control_id}`, {
-        ...options,
-        method: "PUT",
-        headers: {
-            "Content-Type": "application/json",
-            ...options?.headers
-        },
-        body: JSON.stringify(data)
-    });
-    if (!res.ok) {
-        const body = await res.text();
-        let parsed: unknown;
-        try {
-            parsed = JSON.parse(body);
-        } catch  {
-            parsed = body;
-        }
-        throw new ApiError(res.status, res.statusText, parsed);
-    }
-    return {
-        data: await res.json()
-    };
-};
-export function useUpdateControl(options?: {
-    mutation?: UseMutationOptions<{
-        data: AssessmentControlOut;
-    }, ApiError, {
-        params: UpdateControlParams;
-        data: ControlUpdateIn;
-    }>;
-}) {
-    return useMutation({
-        mutationFn: (vars)=>updateControl(vars.params, vars.data),
-        ...options?.mutation
-    });
-}
 export interface ExportCsvParams {
-    version_id?: number | null;
+    catalog_version?: string | null;
 }
 export const exportCsv = async (params?: ExportCsvParams, options?: RequestInit): Promise<{
     data: unknown;
 }> =>{
     const searchParams = new URLSearchParams();
-    if (params?.version_id != null) searchParams.set("version_id", String(params?.version_id));
+    if (params?.catalog_version != null) searchParams.set("catalog_version", String(params?.catalog_version));
     const queryString = searchParams.toString();
     const url = queryString ? `/api/assessment/export/csv?${queryString}` : "/api/assessment/export/csv";
     const res = await fetch(url, {
@@ -271,13 +222,13 @@ export function useExportCsvSuspense<TData = {
     });
 }
 export interface GetAssessmentSummaryParams {
-    version_id?: number | null;
+    catalog_version?: string | null;
 }
 export const getAssessmentSummary = async (params?: GetAssessmentSummaryParams, options?: RequestInit): Promise<{
     data: AssessmentSummaryOut;
 }> =>{
     const searchParams = new URLSearchParams();
-    if (params?.version_id != null) searchParams.set("version_id", String(params?.version_id));
+    if (params?.catalog_version != null) searchParams.set("catalog_version", String(params?.catalog_version));
     const queryString = searchParams.toString();
     const url = queryString ? `/api/assessment/summary?${queryString}` : "/api/assessment/summary";
     const res = await fetch(url, {
@@ -332,10 +283,10 @@ export function useGetAssessmentSummarySuspense<TData = {
         ...options?.query
     });
 }
-export const listVersions = async (options?: RequestInit): Promise<{
-    data: AssessmentVersionOut[];
+export const listCatalogVersions = async (options?: RequestInit): Promise<{
+    data: CatalogVersionOut[];
 }> =>{
-    const res = await fetch("/api/assessment/versions", {
+    const res = await fetch("/api/catalog-versions", {
         ...options,
         method: "GET"
     });
@@ -353,102 +304,35 @@ export const listVersions = async (options?: RequestInit): Promise<{
         data: await res.json()
     };
 };
-export const listVersionsKey = ()=>{
+export const listCatalogVersionsKey = ()=>{
     return [
-        "/api/assessment/versions"
+        "/api/catalog-versions"
     ] as const;
 };
-export function useListVersions<TData = {
-    data: AssessmentVersionOut[];
+export function useListCatalogVersions<TData = {
+    data: CatalogVersionOut[];
 }>(options?: {
     query?: Omit<UseQueryOptions<{
-        data: AssessmentVersionOut[];
+        data: CatalogVersionOut[];
     }, ApiError, TData>, "queryKey" | "queryFn">;
 }) {
     return useQuery({
-        queryKey: listVersionsKey(),
-        queryFn: ()=>listVersions(),
+        queryKey: listCatalogVersionsKey(),
+        queryFn: ()=>listCatalogVersions(),
         ...options?.query
     });
 }
-export function useListVersionsSuspense<TData = {
-    data: AssessmentVersionOut[];
+export function useListCatalogVersionsSuspense<TData = {
+    data: CatalogVersionOut[];
 }>(options?: {
     query?: Omit<UseSuspenseQueryOptions<{
-        data: AssessmentVersionOut[];
+        data: CatalogVersionOut[];
     }, ApiError, TData>, "queryKey" | "queryFn">;
 }) {
     return useSuspenseQuery({
-        queryKey: listVersionsKey(),
-        queryFn: ()=>listVersions(),
+        queryKey: listCatalogVersionsKey(),
+        queryFn: ()=>listCatalogVersions(),
         ...options?.query
-    });
-}
-export const refreshAssessment = async (options?: RequestInit): Promise<{
-    data: AssessmentVersionOut;
-}> =>{
-    const res = await fetch("/api/assessment/versions/refresh", {
-        ...options,
-        method: "POST"
-    });
-    if (!res.ok) {
-        const body = await res.text();
-        let parsed: unknown;
-        try {
-            parsed = JSON.parse(body);
-        } catch  {
-            parsed = body;
-        }
-        throw new ApiError(res.status, res.statusText, parsed);
-    }
-    return {
-        data: await res.json()
-    };
-};
-export function useRefreshAssessment(options?: {
-    mutation?: UseMutationOptions<{
-        data: AssessmentVersionOut;
-    }, ApiError, void>;
-}) {
-    return useMutation({
-        mutationFn: ()=>refreshAssessment(),
-        ...options?.mutation
-    });
-}
-export interface SetCurrentVersionParams {
-    version_id: number;
-}
-export const setCurrentVersion = async (params: SetCurrentVersionParams, options?: RequestInit): Promise<{
-    data: AssessmentVersionOut;
-}> =>{
-    const res = await fetch(`/api/assessment/versions/${params.version_id}/set-current`, {
-        ...options,
-        method: "POST"
-    });
-    if (!res.ok) {
-        const body = await res.text();
-        let parsed: unknown;
-        try {
-            parsed = JSON.parse(body);
-        } catch  {
-            parsed = body;
-        }
-        throw new ApiError(res.status, res.statusText, parsed);
-    }
-    return {
-        data: await res.json()
-    };
-};
-export function useSetCurrentVersion(options?: {
-    mutation?: UseMutationOptions<{
-        data: AssessmentVersionOut;
-    }, ApiError, {
-        params: SetCurrentVersionParams;
-    }>;
-}) {
-    return useMutation({
-        mutationFn: (vars)=>setCurrentVersion(vars.params),
-        ...options?.mutation
     });
 }
 export const version = async (options?: RequestInit): Promise<{
