@@ -1,8 +1,51 @@
 bundle:
-  name: im8-compliance-app
+  name: "im8-assess"
 
 workspace:
   profile: fe-vm-serverless-sandbox-simtsc-new
+
+include:
+  - app/databricks.yml
+
+resources:
+  jobs:
+    im8-parser:
+      name: "im8-parser"
+      description: "Parse IM8 Reform OSCAL catalog and upsert requirements into Lakebase"
+      tasks:
+        - task_key: "parse_im8"
+          notebook_task:
+            notebook_path: "./notebooks/im8_parser.py"
+          environment_key: "im8_env"
+      environments:
+        - environment_key: "im8_env"
+          spec:
+            client: "1"
+            dependencies:
+              - "psycopg[binary]>=3.2"
+              - "databricks-sdk>=0.74.0"
+      tags:
+        project: "im8-assess"
+        component: "parser"
+
+    im8-evidence-agent:
+      name: "im8-evidence-agent"
+      description: "Assess Databricks compliance evidence for IM8 requirements using Foundation Model API"
+      tasks:
+        - task_key: "gather_evidence"
+          notebook_task:
+            notebook_path: "./notebooks/im8_evidence_agent.py"
+          environment_key: "im8_agent_env"
+      environments:
+        - environment_key: "im8_agent_env"
+          spec:
+            client: "1"
+            dependencies:
+              - "psycopg[binary]>=3.2"
+              - "databricks-sdk>=0.74.0"
+      tags:
+        project: "im8-assess"
+        component: "evidence-agent"
 
 targets:
   dev:

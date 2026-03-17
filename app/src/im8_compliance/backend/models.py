@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime
 from enum import Enum
 
 from pydantic import BaseModel
@@ -23,50 +23,46 @@ class ComplianceStatus(str, Enum):
 
 
 # ---------------------------------------------------------------------------
-# Database models (SQLModel)
+# Database models (SQLModel) — read-only, populated by notebook pipelines
 # ---------------------------------------------------------------------------
 
-class AssessmentVersion(SQLModel, table=True):
-    __tablename__ = "assessment_versions"
+class IM8Requirement(SQLModel, table=True):
+    __tablename__ = "im8_requirements"
 
-    id: int | None = Field(default=None, primary_key=True)
-    version_label: str = Field(index=True)
-    description: str = ""
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    is_current: bool = Field(default=True)
-
-
-class AssessmentControl(SQLModel, table=True):
-    __tablename__ = "assessment_controls"
-
-    id: int | None = Field(default=None, primary_key=True)
-    version_id: int = Field(foreign_key="assessment_versions.id", index=True)
-    control_id: str = Field(index=True)
-    control_title: str
-    group_id: str = Field(index=True)
-    group_title: str
+    catalog_version: str = Field(primary_key=True)
+    id: str = Field(primary_key=True)
+    title: str
     statement: str = ""
-    guidance: str = ""
-    risk_statement: str = ""
-    published: str = ""
-    last_modified_date: str = ""
+    recommendations: str = ""
+    risk_rationale: str = ""
     references: str = ""
-    compliance_status: str
-    databricks_capability: str = ""
-    evidence_url: str = ""
-    evidence_url_aws: str = ""
-    evidence_url_azure: str = ""
-    evidence_url_gcp: str = ""
-    cloud_note_aws: str = ""
-    cloud_note_azure: str = ""
-    cloud_note_gcp: str = ""
-    notes: str = ""
+    ssp_profile_level: str = ""
+    last_modified: date | None = None
+    catalog_last_modified: datetime | None = None
+    group_id: str | None = None
+    group_title: str | None = None
+    published: date | None = None
     profile_low_risk_level_0: bool = False
     profile_low_risk_level_1: bool = False
     profile_low_risk_level_2: bool = False
     profile_medium_risk_level_0: bool = False
     profile_medium_risk_level_1: bool = False
     profile_medium_risk_level_2: bool = False
+    ingested_at: datetime | None = None
+
+
+class IM8Evidence(SQLModel, table=True):
+    __tablename__ = "im8_evidence"
+
+    requirement_id: str = Field(primary_key=True)
+    cloud: str = Field(primary_key=True)
+    catalog_version: str = Field(primary_key=True)
+    compliance_status: str | None = None
+    databricks_capability: str = ""
+    evidence_urls: str = "[]"
+    cloud_notes: str = ""
+    assessed_by: str | None = None
+    assessed_at: datetime | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -81,43 +77,42 @@ class VersionOut(BaseModel):
         return cls(version=__version__)
 
 
-class AssessmentVersionOut(BaseModel):
-    id: int
-    version_label: str
-    description: str
-    created_at: datetime
-    is_current: bool
+class CatalogVersionOut(BaseModel):
+    catalog_version: str
+    catalog_last_modified: datetime | None
+    control_count: int
 
 
-class AssessmentControlOut(BaseModel):
-    id: int
-    version_id: int
+class ControlOut(BaseModel):
+    catalog_version: str
     control_id: str
     control_title: str
     group_id: str
     group_title: str
     statement: str
-    guidance: str
-    risk_statement: str
-    published: str
-    last_modified_date: str
+    recommendations: str
+    risk_rationale: str
     references: str
-    compliance_status: str
-    databricks_capability: str
-    evidence_url: str
-    evidence_url_aws: str
-    evidence_url_azure: str
-    evidence_url_gcp: str
-    cloud_note_aws: str
-    cloud_note_azure: str
-    cloud_note_gcp: str
-    notes: str
+    ssp_profile_level: str
+    published: date | None
+    last_modified: date | None
     profile_low_risk_level_0: bool
     profile_low_risk_level_1: bool
     profile_low_risk_level_2: bool
     profile_medium_risk_level_0: bool
     profile_medium_risk_level_1: bool
     profile_medium_risk_level_2: bool
+    # Evidence (joined from im8_evidence, per cloud)
+    compliance_status: str
+    databricks_capability: str
+    evidence_url_aws: str
+    evidence_url_azure: str
+    evidence_url_gcp: str
+    cloud_note_aws: str
+    cloud_note_azure: str
+    cloud_note_gcp: str
+    assessed_at: datetime | None
+    assessed_by: str | None
 
 
 class StatusSummary(BaseModel):
@@ -149,13 +144,7 @@ class ProfileCoverage(BaseModel):
 
 class AssessmentSummaryOut(BaseModel):
     total_controls: int
+    catalog_version: str
     by_status: list[StatusSummary]
     by_group: list[GroupSummary]
     by_profile: list[ProfileCoverage]
-
-
-class ControlUpdateIn(BaseModel):
-    compliance_status: str | None = None
-    databricks_capability: str | None = None
-    evidence_url: str | None = None
-    notes: str | None = None

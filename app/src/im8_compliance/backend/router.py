@@ -1,31 +1,27 @@
-"""API routes for IM8 Compliance Assessment."""
+"""API routes for IM8 Compliance Assessment.
+
+Reads from im8_requirements (populated by parser notebook) and im8_evidence
+(populated by evidence agent notebook). The app is read-only against these tables.
+"""
 
 from __future__ import annotations
 
 import csv
 import io
 import json
-import os
-from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from fastapi.responses import Response
-from sqlmodel import select
+from sqlmodel import select, text
 
-from .compliance_engine import (
-    STATUS_COLORS,
-    build_assessment_rows,
-    clone_or_pull_repo,
-)
 from .core import Dependencies, create_router
 from .models import (
-    AssessmentControl,
-    AssessmentControlOut,
     AssessmentSummaryOut,
-    AssessmentVersion,
-    AssessmentVersionOut,
-    ControlUpdateIn,
+    CatalogVersionOut,
+    ControlOut,
     GroupSummary,
+    IM8Evidence,
+    IM8Requirement,
     ProfileCoverage,
     StatusSummary,
     VersionOut,
@@ -33,85 +29,121 @@ from .models import (
 
 router = create_router()
 
+STATUS_COLORS: dict[str, str] = {
+    "Compliant": "#2ecc71",
+    "Partially Compliant": "#f39c12",
+    "Shared Responsibility": "#3498db",
+    "Customer Responsibility": "#9b59b6",
+    "Not Applicable": "#95a5a6",
+    "Insufficient Information": "#e74c3c",
+}
+
 
 # ---------------------------------------------------------------------------
-# Seed / refresh assessment data
+# Helpers
 # ---------------------------------------------------------------------------
 
-def _seed_assessment(session, version_label: str = "v1.0.0", description: str = "Initial assessment") -> AssessmentVersion:
-    """Parse OSCAL, apply compliance mapping, store in Lakebase."""
-    repo = clone_or_pull_repo()
-    catalog_path = os.path.join(repo, "catalogs", "im8-reform.json")
-    profiles_dir = os.path.join(repo, "profiles")
-    rows = build_assessment_rows(catalog_path, profiles_dir)
+def _get_catalog_version(session, catalog_version: str | None) -> str:
+    """Resolve catalog_version: use provided or fall back to latest."""
+    if catalog_version:
+        exists = session.exec(
+            select(IM8Requirement.catalog_version)
+            .where(IM8Requirement.catalog_version == catalog_version)
+            .limit(1)
+        ).first()
+        if not exists:
+            raise HTTPException(status_code=404, detail=f"Catalog version '{catalog_version}' not found")
+        return catalog_version
 
-    # Mark existing versions as not current
-    existing = session.exec(select(AssessmentVersion).where(AssessmentVersion.is_current == True)).all()
-    for v in existing:
-        v.is_current = False
-        session.add(v)
-
-    version = AssessmentVersion(
-        version_label=version_label,
-        description=description,
-        is_current=True,
-    )
-    session.add(version)
-    session.flush()
-
-    for r in rows:
-        ctrl = AssessmentControl(
-            version_id=version.id,
-            control_id=r["control_id"],
-            control_title=r["control_title"],
-            group_id=r["group_id"],
-            group_title=r["group_title"],
-            statement=r["statement"],
-            guidance=r["guidance"],
-            risk_statement=r["risk_statement"],
-            compliance_status=r["compliance_status"],
-            databricks_capability=r["databricks_capability"],
-            evidence_url=r["evidence_url"],
-            evidence_url_aws=r["evidence_url_aws"],
-            evidence_url_azure=r["evidence_url_azure"],
-            evidence_url_gcp=r["evidence_url_gcp"],
-            cloud_note_aws=r["cloud_note_aws"],
-            cloud_note_azure=r["cloud_note_azure"],
-            cloud_note_gcp=r["cloud_note_gcp"],
-            published=r.get("published", ""),
-            last_modified_date=r.get("last_modified_date", ""),
-            references=r.get("references", "[]"),
-            profile_low_risk_level_0=r["profile_low_risk_level_0"],
-            profile_low_risk_level_1=r["profile_low_risk_level_1"],
-            profile_low_risk_level_2=r["profile_low_risk_level_2"],
-            profile_medium_risk_level_0=r["profile_medium_risk_level_0"],
-            profile_medium_risk_level_1=r["profile_medium_risk_level_1"],
-            profile_medium_risk_level_2=r["profile_medium_risk_level_2"],
-        )
-        session.add(ctrl)
-
-    session.commit()
-    session.refresh(version)
-    return version
-
-
-def _get_current_version(session) -> AssessmentVersion | None:
-    return session.exec(
-        select(AssessmentVersion).where(AssessmentVersion.is_current == True)
+    latest = session.exec(
+        select(IM8Requirement.catalog_version)
+        .distinct()
+        .order_by(IM8Requirement.catalog_version.desc())  # type: ignore[union-attr]
     ).first()
+    if not latest:
+        raise HTTPException(status_code=404, detail="No requirements data found. Run the parser notebook first.")
+    return latest
 
 
-def _get_version(session, version_id: int | None) -> AssessmentVersion:
-    """Get a specific version by ID, or the current version if None."""
-    if version_id is not None:
-        ver = session.get(AssessmentVersion, version_id)
-        if ver is None:
-            raise HTTPException(status_code=404, detail=f"Version {version_id} not found")
-        return ver
-    ver = _get_current_version(session)
-    if ver is None:
-        ver = _seed_assessment(session)
-    return ver
+def _build_controls(session, cv: str, group_id: str | None = None, status: str | None = None, search: str | None = None) -> list[ControlOut]:
+    """Load requirements + evidence for a catalog version, return joined ControlOut list."""
+    stmt = select(IM8Requirement).where(IM8Requirement.catalog_version == cv)
+    if group_id:
+        stmt = stmt.where(IM8Requirement.group_id == group_id)
+    reqs = session.exec(stmt).all()
+
+    evidence_rows = session.exec(
+        select(IM8Evidence).where(IM8Evidence.catalog_version == cv)
+    ).all()
+    ev_lookup: dict[tuple[str, str], IM8Evidence] = {}
+    for ev in evidence_rows:
+        ev_lookup[(ev.requirement_id, ev.cloud)] = ev
+
+    controls: list[ControlOut] = []
+    for req in reqs:
+        ev_aws = ev_lookup.get((req.id, "aws"))
+        ev_azure = ev_lookup.get((req.id, "azure"))
+        ev_gcp = ev_lookup.get((req.id, "gcp"))
+
+        # Use AWS evidence as the "primary" status (all clouds get same status from agent)
+        primary_ev = ev_aws or ev_azure or ev_gcp
+        comp_status = primary_ev.compliance_status if primary_ev and primary_ev.compliance_status else "Insufficient Information"
+
+        def _extract_url(ev: IM8Evidence | None) -> str:
+            if not ev or not ev.evidence_urls:
+                return ""
+            try:
+                urls = json.loads(ev.evidence_urls)
+                return urls[0] if urls else ""
+            except (json.JSONDecodeError, IndexError):
+                return ev.evidence_urls if ev.evidence_urls != "[]" else ""
+
+        ctrl = ControlOut(
+            catalog_version=req.catalog_version,
+            control_id=req.id,
+            control_title=req.title,
+            group_id=req.group_id or "",
+            group_title=req.group_title or "",
+            statement=req.statement,
+            recommendations=req.recommendations,
+            risk_rationale=req.risk_rationale,
+            references=req.references,
+            ssp_profile_level=req.ssp_profile_level,
+            published=req.published,
+            last_modified=req.last_modified,
+            profile_low_risk_level_0=req.profile_low_risk_level_0,
+            profile_low_risk_level_1=req.profile_low_risk_level_1,
+            profile_low_risk_level_2=req.profile_low_risk_level_2,
+            profile_medium_risk_level_0=req.profile_medium_risk_level_0,
+            profile_medium_risk_level_1=req.profile_medium_risk_level_1,
+            profile_medium_risk_level_2=req.profile_medium_risk_level_2,
+            compliance_status=comp_status,
+            databricks_capability=primary_ev.databricks_capability if primary_ev else "",
+            evidence_url_aws=_extract_url(ev_aws),
+            evidence_url_azure=_extract_url(ev_azure),
+            evidence_url_gcp=_extract_url(ev_gcp),
+            cloud_note_aws=ev_aws.cloud_notes if ev_aws else "",
+            cloud_note_azure=ev_azure.cloud_notes if ev_azure else "",
+            cloud_note_gcp=ev_gcp.cloud_notes if ev_gcp else "",
+            assessed_at=primary_ev.assessed_at if primary_ev else None,
+            assessed_by=primary_ev.assessed_by if primary_ev else None,
+        )
+
+        if status and ctrl.compliance_status != status:
+            continue
+        if search:
+            s = search.lower()
+            if not (
+                s in ctrl.control_id.lower()
+                or s in ctrl.control_title.lower()
+                or s in ctrl.statement.lower()
+                or s in ctrl.databricks_capability.lower()
+            ):
+                continue
+
+        controls.append(ctrl)
+
+    return controls
 
 
 # ---------------------------------------------------------------------------
@@ -124,15 +156,35 @@ async def version():
 
 
 @router.get(
+    "/catalog-versions",
+    response_model=list[CatalogVersionOut],
+    operation_id="listCatalogVersions",
+)
+def list_catalog_versions(session: Dependencies.Session):
+    results = session.exec(
+        text(
+            "SELECT catalog_version, MAX(catalog_last_modified) as clm, COUNT(*) as cnt "
+            "FROM im8_requirements GROUP BY catalog_version ORDER BY catalog_version DESC"
+        )
+    ).all()
+    return [
+        CatalogVersionOut(
+            catalog_version=row[0],
+            catalog_last_modified=row[1],
+            control_count=row[2],
+        )
+        for row in results
+    ]
+
+
+@router.get(
     "/assessment/summary",
     response_model=AssessmentSummaryOut,
     operation_id="getAssessmentSummary",
 )
-def get_summary(session: Dependencies.Session, version_id: int | None = None):
-    ver = _get_version(session, version_id)
-    controls = session.exec(
-        select(AssessmentControl).where(AssessmentControl.version_id == ver.id)
-    ).all()
+def get_summary(session: Dependencies.Session, catalog_version: str | None = None):
+    cv = _get_catalog_version(session, catalog_version)
+    controls = _build_controls(session, cv)
 
     # By status
     status_counts: dict[str, int] = {}
@@ -148,9 +200,11 @@ def get_summary(session: Dependencies.Session, version_id: int | None = None):
     for c in controls:
         key = c.group_id
         if key not in groups:
-            groups[key] = dict(group_id=c.group_id, group_title=c.group_title, total=0,
-                               compliant=0, partially_compliant=0, shared_responsibility=0,
-                               customer_responsibility=0, not_applicable=0, insufficient_information=0)
+            groups[key] = dict(
+                group_id=c.group_id, group_title=c.group_title, total=0,
+                compliant=0, partially_compliant=0, shared_responsibility=0,
+                customer_responsibility=0, not_applicable=0, insufficient_information=0,
+            )
         groups[key]["total"] += 1
         field = c.compliance_status.lower().replace(" ", "_")
         if field in groups[key]:
@@ -178,126 +232,28 @@ def get_summary(session: Dependencies.Session, version_id: int | None = None):
         ))
 
     return AssessmentSummaryOut(
-        total_controls=len(controls), by_status=by_status,
-        by_group=by_group, by_profile=by_profile,
+        total_controls=len(controls),
+        catalog_version=cv,
+        by_status=by_status,
+        by_group=by_group,
+        by_profile=by_profile,
     )
 
 
 @router.get(
     "/assessment/controls",
-    response_model=list[AssessmentControlOut],
+    response_model=list[ControlOut],
     operation_id="listControls",
 )
 def list_controls(
     session: Dependencies.Session,
-    version_id: int | None = None,
+    catalog_version: str | None = None,
     group_id: str | None = None,
     status: str | None = None,
     search: str | None = None,
 ):
-    ver = _get_version(session, version_id)
-    stmt = select(AssessmentControl).where(AssessmentControl.version_id == ver.id)
-    if group_id:
-        stmt = stmt.where(AssessmentControl.group_id == group_id)
-    if status:
-        stmt = stmt.where(AssessmentControl.compliance_status == status)
-    controls = session.exec(stmt).all()
-    if search:
-        s = search.lower()
-        controls = [c for c in controls
-                    if s in c.control_id.lower()
-                    or s in c.control_title.lower()
-                    or s in c.statement.lower()
-                    or s in c.databricks_capability.lower()]
-    return controls
-
-
-@router.put(
-    "/assessment/controls/{control_id}",
-    response_model=AssessmentControlOut,
-    operation_id="updateControl",
-)
-def update_control(
-    control_id: str,
-    update: ControlUpdateIn,
-    session: Dependencies.Session,
-):
-    ver = _get_version(session, None)
-    ctrl = session.exec(
-        select(AssessmentControl)
-        .where(AssessmentControl.version_id == ver.id)
-        .where(AssessmentControl.control_id == control_id)
-    ).first()
-    if ctrl is None:
-        raise HTTPException(status_code=404, detail=f"Control {control_id} not found")
-    if update.compliance_status is not None:
-        ctrl.compliance_status = update.compliance_status
-    if update.databricks_capability is not None:
-        ctrl.databricks_capability = update.databricks_capability
-    if update.evidence_url is not None:
-        ctrl.evidence_url = update.evidence_url
-    if update.notes is not None:
-        ctrl.notes = update.notes
-    session.add(ctrl)
-    session.commit()
-    session.refresh(ctrl)
-    return ctrl
-
-
-# ---------------------------------------------------------------------------
-# Versions
-# ---------------------------------------------------------------------------
-
-@router.get(
-    "/assessment/versions",
-    response_model=list[AssessmentVersionOut],
-    operation_id="listVersions",
-)
-def list_versions(session: Dependencies.Session):
-    # Ensure at least one version exists
-    _get_version(session, None)
-    return session.exec(
-        select(AssessmentVersion).order_by(AssessmentVersion.created_at.desc())
-    ).all()
-
-
-@router.post(
-    "/assessment/versions/{version_id}/set-current",
-    response_model=AssessmentVersionOut,
-    operation_id="setCurrentVersion",
-)
-def set_current_version(version_id: int, session: Dependencies.Session):
-    target = session.get(AssessmentVersion, version_id)
-    if target is None:
-        raise HTTPException(status_code=404, detail=f"Version {version_id} not found")
-    # Unset all current
-    existing = session.exec(select(AssessmentVersion).where(AssessmentVersion.is_current == True)).all()
-    for v in existing:
-        v.is_current = False
-        session.add(v)
-    target.is_current = True
-    session.add(target)
-    session.commit()
-    session.refresh(target)
-    return target
-
-
-@router.post(
-    "/assessment/versions/refresh",
-    response_model=AssessmentVersionOut,
-    operation_id="refreshAssessment",
-)
-def refresh_assessment(session: Dependencies.Session):
-    existing = _get_current_version(session)
-    next_num = 1
-    if existing:
-        try:
-            parts = existing.version_label.replace("v", "").split(".")
-            next_num = int(parts[0]) + 1
-        except (ValueError, IndexError):
-            next_num = 2
-    ver = _seed_assessment(session, f"v{next_num}.0.0", "Refreshed from latest OSCAL catalog")
-    return ver
+    cv = _get_catalog_version(session, catalog_version)
+    return _build_controls(session, cv, group_id=group_id, status=status, search=search)
 
 
 # ---------------------------------------------------------------------------
@@ -305,29 +261,27 @@ def refresh_assessment(session: Dependencies.Session):
 # ---------------------------------------------------------------------------
 
 @router.get("/assessment/export/csv", operation_id="exportCsv")
-def export_csv(session: Dependencies.Session, version_id: int | None = None):
-    ver = _get_version(session, version_id)
-    controls = session.exec(
-        select(AssessmentControl).where(AssessmentControl.version_id == ver.id)
-    ).all()
+def export_csv(session: Dependencies.Session, catalog_version: str | None = None):
+    cv = _get_catalog_version(session, catalog_version)
+    controls = _build_controls(session, cv)
 
     buf = io.StringIO()
     fieldnames = [
         "control_id", "control_title", "group_id", "group_title",
-        "compliance_status", "statement", "guidance", "risk_statement",
-        "databricks_capability", "evidence_url", "notes",
+        "compliance_status", "statement", "recommendations", "risk_rationale",
+        "databricks_capability", "evidence_url_aws", "evidence_url_azure", "evidence_url_gcp",
+        "cloud_note_aws", "cloud_note_azure", "cloud_note_gcp",
+        "references", "ssp_profile_level", "assessed_by", "assessed_at",
         "profile_low_risk_level_0", "profile_low_risk_level_1", "profile_low_risk_level_2",
         "profile_medium_risk_level_0", "profile_medium_risk_level_1", "profile_medium_risk_level_2",
     ]
     writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
     writer.writeheader()
     for c in controls:
-        writer.writerow({f: getattr(c, f) for f in fieldnames})
+        writer.writerow({f: getattr(c, f, "") for f in fieldnames})
 
     return Response(
         content=buf.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": f"attachment; filename=im8_compliance_{ver.version_label}.csv"},
+        headers={"Content-Disposition": f"attachment; filename=im8_compliance_{cv}.csv"},
     )
-
-
