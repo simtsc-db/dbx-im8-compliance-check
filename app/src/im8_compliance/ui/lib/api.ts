@@ -270,68 +270,6 @@ export function useExportCsvSuspense<TData = {
         ...options?.query
     });
 }
-export interface ExportOscalParams {
-    version_id?: number | null;
-}
-export const exportOscal = async (params?: ExportOscalParams, options?: RequestInit): Promise<{
-    data: unknown;
-}> =>{
-    const searchParams = new URLSearchParams();
-    if (params?.version_id != null) searchParams.set("version_id", String(params?.version_id));
-    const queryString = searchParams.toString();
-    const url = queryString ? `/api/assessment/export/oscal?${queryString}` : "/api/assessment/export/oscal";
-    const res = await fetch(url, {
-        ...options,
-        method: "GET"
-    });
-    if (!res.ok) {
-        const body = await res.text();
-        let parsed: unknown;
-        try {
-            parsed = JSON.parse(body);
-        } catch  {
-            parsed = body;
-        }
-        throw new ApiError(res.status, res.statusText, parsed);
-    }
-    return {
-        data: await res.json()
-    };
-};
-export const exportOscalKey = (params?: ExportOscalParams)=>{
-    return [
-        "/api/assessment/export/oscal",
-        params
-    ] as const;
-};
-export function useExportOscal<TData = {
-    data: unknown;
-}>(options?: {
-    params?: ExportOscalParams;
-    query?: Omit<UseQueryOptions<{
-        data: unknown;
-    }, ApiError, TData>, "queryKey" | "queryFn">;
-}) {
-    return useQuery({
-        queryKey: exportOscalKey(options?.params),
-        queryFn: ()=>exportOscal(options?.params),
-        ...options?.query
-    });
-}
-export function useExportOscalSuspense<TData = {
-    data: unknown;
-}>(options?: {
-    params?: ExportOscalParams;
-    query?: Omit<UseSuspenseQueryOptions<{
-        data: unknown;
-    }, ApiError, TData>, "queryKey" | "queryFn">;
-}) {
-    return useSuspenseQuery({
-        queryKey: exportOscalKey(options?.params),
-        queryFn: ()=>exportOscal(options?.params),
-        ...options?.query
-    });
-}
 export interface GetAssessmentSummaryParams {
     version_id?: number | null;
 }

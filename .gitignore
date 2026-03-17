@@ -22,9 +22,13 @@ app/node_modules/
 .databricks/
 *.tfstate
 *.tfstate.backup
+.ai-dev-kit/
 
 # Tech standards repo (cloned at runtime)
 tech-standards/
 
 # Env
 .env
+
+# Claude
+.claude
