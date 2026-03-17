@@ -27,6 +27,9 @@ app/node_modules/
 # Tech standards repo (cloned at runtime)
 tech-standards/
 
+# Data files
+*.xlsx
+
 # Env
 .env
 

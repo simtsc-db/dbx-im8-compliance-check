@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from enum import Enum
 
 from pydantic import BaseModel
 from sqlmodel import Field, SQLModel
@@ -9,22 +8,7 @@ from sqlmodel import Field, SQLModel
 from .. import __version__
 
 
-# ---------------------------------------------------------------------------
-# Enums
-# ---------------------------------------------------------------------------
-
-class ComplianceStatus(str, Enum):
-    COMPLIANT = "Compliant"
-    PARTIALLY_COMPLIANT = "Partially Compliant"
-    SHARED_RESPONSIBILITY = "Shared Responsibility"
-    CUSTOMER_RESPONSIBILITY = "Customer Responsibility"
-    NOT_APPLICABLE = "Not Applicable"
-    INSUFFICIENT_INFORMATION = "Insufficient Information"
-
-
-# ---------------------------------------------------------------------------
-# Database models (SQLModel) — read-only, populated by notebook pipelines
-# ---------------------------------------------------------------------------
+# --- Database models (read-only, populated by notebook pipelines) ---
 
 class IM8Requirement(SQLModel, table=True):
     __tablename__ = "im8_requirements"
@@ -65,9 +49,7 @@ class IM8Evidence(SQLModel, table=True):
     assessed_at: datetime | None = None
 
 
-# ---------------------------------------------------------------------------
-# API output models
-# ---------------------------------------------------------------------------
+# --- API output models ---
 
 class VersionOut(BaseModel):
     version: str
@@ -102,7 +84,6 @@ class ControlOut(BaseModel):
     profile_medium_risk_level_0: bool
     profile_medium_risk_level_1: bool
     profile_medium_risk_level_2: bool
-    # Evidence (joined from im8_evidence, per cloud)
     compliance_status: str
     databricks_capability: str
     evidence_url_aws: str
